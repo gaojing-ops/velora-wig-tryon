@@ -4,10 +4,17 @@ const products=[
  {name:'层次锁骨发',price:329,tone:3,tags:['中长发','卷发'],bang:'八字刘海'},
  {name:'清纯黑长直',price:359,tone:0,tags:['长发','直发'],bang:'空气刘海'},
  {name:'复古羊毛卷',price:389,tone:2,tags:['中长发','卷发'],bang:'卷刘海'},
- {name:'精灵短发',price:239,tone:1,tags:['短发','直发'],bang:'侧分刘海'}
+ {name:'精灵短发',price:239,tone:1,tags:['短发','直发'],bang:'侧分刘海'},
+ {name:'自然短碎',price:259,tone:0,tags:['短发','直发','刘海'],bang:'碎刘海'},
+ {name:'商务三七分',price:299,tone:0,tags:['短发','直发','露额'],bang:'侧分'},
+ {name:'韩式中分',price:319,tone:1,tags:['中长发','微卷','刘海'],bang:'中分'},
+ {name:'清爽寸头',price:219,tone:0,tags:['短发','直发','露额'],bang:'无刘海'},
+ {name:'蓬松纹理烫',price:339,tone:1,tags:['短发','微卷','刘海'],bang:'卷刘海'},
+ {name:'银灰背头',price:329,tone:6,tags:['短发','直发','露额'],bang:'无刘海'}
 ];
-const tones=['自然黑','黑茶色','巧克力棕','焦糖棕','雾感亚麻','玫瑰酒红'];
+const tones=['自然黑','黑茶色','巧克力棕','焦糖棕','雾感亚麻','玫瑰酒红','银灰色'];
 const categories=['全部','长发','中长发','短发','直发','卷发'];
+const mensCategories=['全部','短发','直发','微卷','刘海','露额'];
 const paths={
  heart:'M20.75 5.72a5.65 5.65 0 0 0-8 0L12 6.5l-.75-.78a5.65 5.65 0 1 0-8 8L12 22l8.75-8.28a5.65 5.65 0 0 0 0-8Z',
  camera:'M5 6.6h1.9L8.7 4h6.6l1.8 2.6H20a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8.6a2 2 0 0 1 2-2Z M16.1 13a4.1 4.1 0 1 1-8.2 0 4.1 4.1 0 0 1 8.2 0',
@@ -26,7 +33,13 @@ const paths={
 const icon=k=>'<svg viewBox="0 0 24 24" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round" '+(k==='spark'?'fill="currentColor"':'fill="none" stroke="currentColor" stroke-width="1.75"')+'><path d="'+paths[k]+'"/></svg>';
 const all=s=>[...document.querySelectorAll(s)];
 all('[data-i]').forEach(e=>e.outerHTML=icon(e.dataset.i));
-let selected=0,color=products[0].tone,category='全部',fringe='不限',budget='不限',favorites=[],notice;
+let selected=new URLSearchParams(location.search).get('style')==='men'?6:0;
+let color=products[selected].tone,category='全部',fringe='不限',budget='不限',favorites=[],notice;
+const inCollection=k=>(k>=6)===(selected>=6);
+all('[data-collection]').forEach(b=>b.onclick=()=>{
+ const k=b.dataset.collection==='men'?6:0;
+ resetFilters();category='全部';wear(inCollection(k)?selected:k);
+});
 try{const local=JSON.parse(localStorage.getItem('velora-favorites')||'[]');favorites=local.filter(id=>Number.isInteger(id)&&products[id]);}catch{}
 const dialog=$('dialog'),content=$('#content');
 function toast(s){
@@ -61,13 +74,14 @@ function drawPicker(){
  const filtered=budget!=='不限'||fringe!=='不限';
  $('#filter').classList.toggle('on',filtered);
  $('#filter span').textContent=filtered?'已筛选':'筛选';
- $('#categories').innerHTML=categories.map(t=>chip(t,category===t)).join('');
+ all('[data-collection]').forEach(b=>b.setAttribute('aria-pressed',(b.dataset.collection==='men')===(selected>=6)));
+ $('#categories').innerHTML=(selected>=6?mensCategories:categories).map(t=>chip(t,category===t)).join('');
  all('#categories button').forEach(el=>el.onclick=()=>{
   category=el.textContent;if(category==='全部')resetFilters();drawPicker();
  });
  const choices=products.map((p,i)=>i).filter(i=>{
   const p=products[i];
-  return (category==='全部'||p.tags.includes(category))&&(fringe==='不限'||fringe===p.bang)&&(budget==='不限'||(budget==='¥300 以下'?p.price<300:p.price>=300));
+  return inCollection(i)&&(category==='全部'||p.tags.includes(category))&&(fringe==='不限'||fringe===p.bang)&&(budget==='不限'||(budget==='¥300 以下'?p.price<300:p.price>=300));
  });
  drawList($('#styles'),choices);
  if(!choices.length){
@@ -77,13 +91,13 @@ function drawPicker(){
  drawColor();
 }
 function drawColor(){
- $('#swatches').innerHTML=tones.map((name,i)=>'<button class="swatch" title="'+name+'" aria-label="'+name+'" aria-pressed="'+(i===color)+'" style="--x:'+(0.25+19.9*i)+'%">'+(i===color?icon('check'):'')+'</button>').join('');
+ $('#swatches').innerHTML=tones.slice(0,selected>=6?7:6).map((name,i)=>'<button class="swatch" title="'+name+'" aria-label="'+name+'" aria-pressed="'+(i===color)+'" style="--x:'+(0.25+19.9*(i===6?4:i))+'%">'+(i===color?icon('check'):'')+'</button>').join('');
  $('#tone').textContent=tones[color];
  all('.swatch').forEach((b,i)=>b.onclick=()=>{color=i;paint();drawColor();reveal()});
  const p=products[selected];
  $('#summary').innerHTML='<strong>'+p.name+'</strong><span>¥'+p.price+'</span><button class="primary">'+icon('copy')+'复制款式</button>';
  $('#summary button').onclick=async()=>{
-  const label='V00'+(selected+1)+' '+p.name+' · '+tones[color]+' · ¥'+p.price;
+  const label='V'+String(selected+1).padStart(3,'0')+' '+p.name+' · '+tones[color]+' · ¥'+p.price;
   try{await navigator.clipboard.writeText(label);toast('已复制款式和发色，可发给店主咨询')}
   catch{show('copy');content.innerHTML='<p>长按或选中下方文字，复制后可发给店主咨询。</p><strong>'+label+'</strong>'}
  };
@@ -92,6 +106,14 @@ function reveal(){
  if(matchMedia('(max-width:780px)').matches&&canvas.getBoundingClientRect().top<-15)$('#mirror').scrollIntoView({block:'start',behavior:'smooth'});
 }
 function wear(k){
+ if(!inCollection(k)){
+  resetFilters();category='全部';shift=defaults();
+  if(location.protocol==='https:'||location.protocol==='http:'){
+   const url=new URL(location.href);
+   if(k>=6)url.searchParams.set('style','men');else url.searchParams.delete('style');
+   history.replaceState(null,'',url);
+  }
+ }
  if(selected!==k){selected=k;color=products[k].tone}
  edit(false);paint();drawPicker();reveal();
  if(original&&!pose&&!dialog.open)pickPerson(!faces.length);
@@ -143,7 +165,7 @@ function show(kind){
  if(kind==='preview'){
   const view=buffer(canvas.width);view.getContext('2d').drawImage(canvas,0,0);content.append(view);
  }else if(kind==='guide'){
-  content.innerHTML='<ol class="instructions"><li><b>拍一张清晰的正面照</b><p>请把头发扎起、露出额头，正对镜头，留出头顶空间。若选错人，点「重新选脸」。漏识别时，在原图依次点两只眼睛的中心。</p></li><li><b>试发型，换发色</b><p>点选款式和发色。按住「按住对比」可以查看原照。试戴采用图片叠加，原有头发可能露出。</p></li><li><b>调整并保存</b><p>打开「微调发型」，拖动头发或调整大小、宽度和角度。点击下载图标保存效果，或复制款式发给店主。</p></li></ol><p>只在本机处理照片。切换到模特或刷新网页即可清除照片。收藏仅记录款式。图中款式与价格为演示数据。</p><button class="primary">开始试戴</button>';
+  content.innerHTML='<ol class="instructions"><li><b>拍一张清晰的正面照</b><p>请把头发扎起、露出额头，正对镜头，留出头顶空间。若选错人，点「重新选脸」。漏识别时，在原图依次点两只眼睛的中心。</p></li><li><b>试发型，换发色</b><p>在「选择发型」旁切换男款和女款，再选款式与发色。按住「按住对比」可以查看原照。试戴采用图片叠加，原有头发可能露出。</p></li><li><b>调整并保存</b><p>打开「微调发型」，拖动头发或调整大小、宽度和角度。点击下载图标保存效果，或复制款式发给店主。</p></li></ol><p>只在本机处理照片。切换到模特或刷新网页即可清除照片。收藏仅记录款式。图中款式与价格为演示数据。</p><button class="primary">开始试戴</button>';
   $('#content button').onclick=()=>dialog.close();
  }else if(kind==='likes'||kind==='catalog'){
   const arr=kind==='likes'?favorites:products.map((_,i)=>i);
@@ -152,7 +174,7 @@ function show(kind){
  }else if(kind==='filter'){
   let f=fringe,b=budget;
   function refresh(){
-   content.innerHTML='<h3>刘海</h3><div class="options" id="bang">'+['不限',...new Set(products.map(p=>p.bang))].map(t=>chip(t,t===f)).join('')+'</div><h3>价格</h3><div class="options" id="cost">'+['不限','¥300 以下','¥300 及以上'].map(t=>chip(t,t===b)).join('')+'</div><div class="actions"><button class="secondary">重置</button><button class="primary">确定</button></div>';
+   content.innerHTML='<h3>刘海</h3><div class="options" id="bang">'+['不限',...new Set(products.filter((p,i)=>inCollection(i)).map(p=>p.bang))].map(t=>chip(t,t===f)).join('')+'</div><h3>价格</h3><div class="options" id="cost">'+['不限','¥300 以下','¥300 及以上'].map(t=>chip(t,t===b)).join('')+'</div><div class="actions"><button class="secondary">重置</button><button class="primary">确定</button></div>';
    all('.options button').forEach(el=>el.onclick=()=>{if(el.parentNode.id==='bang')f=el.textContent;else b=el.textContent;refresh()});
    $('#content .secondary').onclick=()=>{f=b='不限';refresh()};
    $('#content .primary').onclick=()=>{fringe=f;budget=b;dialog.close();drawPicker()};
@@ -279,4 +301,9 @@ async function camera(){
 }
 all('[data-camera]').forEach(el=>el.onclick=camera);
 window.onpagehide=stopCamera;
-loadImages().then(()=>{paint();drawPicker()}).catch(e=>{console.error(e);toast('图片加载失败，请刷新页面')});
+// Wait for both collections to decode before rendering a saved item or switching tabs.
+const initialControls=all('header button,main button');
+initialControls.forEach(button=>button.disabled=true);
+loadImages().then(()=>{
+ paint();drawPicker();initialControls.forEach(button=>button.disabled=false);
+}).catch(e=>{console.error(e);toast('图片加载失败，请刷新页面')});

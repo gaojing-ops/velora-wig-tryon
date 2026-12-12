@@ -127,6 +127,19 @@ function measureScene(image,fit){
  }
  const left=light(-40,25,8)??155,right=light(40,25,8)??155;
  const brow=light(0,-42,7)??(left+right)/2;
+ // Look below the eyes for two continuous dark rims. Checking both sides
+ // avoids interpreting a single shadow or an eyebrow as eyeglasses.
+ function lowerRim(side,ref){
+  let hits=0;
+  for(let x=14;x<=52;x+=3){
+   for(let y=13;y<=36;y++){
+    const value=light(side*x,y,1);
+    if(value!=null&&value<ref*.55){hits++;break}
+   }
+  }
+  return hits>=7;
+ }
+ fit.glasses=lowerRim(-1,left)&&lowerRim(1,right);
  fit.lighting={exposure:clamp((left+right+brow)/585,.68,1.07),direction:clamp((right-left)/65,-1,1)};
  // Search for a consistent darkening across the forehead. Ignore shadows and
  // cropped foreheads when there is no reliable boundary.

@@ -7,6 +7,15 @@ const cuts = [
  {eyes:[262,189],span:74,hair:'M240 393 Q128 426 90 352 Q28 285 106 154 Q114 49 228 19 Q335 0 405 99 Q421 140 458 230 Q457 363 377 383 Q322 402 296 380 Q316 323 303 297 Q338 257 344 225 Q324 191 302 177 Q279 175 275 154 Q268 168 246 171 Q195 166 181 213 Q181 260 211 297 Q226 353 240 393Z',bangs:true},
  {eyes:[261,189],span:72,hair:'M171 224 L154 184 Q115 140 160 90 Q213 -3 306 25 Q402 50 379 188 L360 192 L344 226 Q344 125 294 111 Q273 149 228 173 L211 174 Q180 188 171 224Z'}
 ];
+// Male templates have a longer brow-to-chin distance than the first sheet.
+[
+ 'M163 245 Q151 212 144 204 Q102 80 184 42 Q254 -8 342 49 Q410 87 375 203 L360 246 L355 185 L342 151 Q262 192 177 157 L162 190 Z',
+ 'M162 245 L143 201 Q99 98 172 50 Q279 -13 326 64 Q419 59 375 200 L359 246 L358 182 Q344 96 265 112 Q167 91 163 185 Z',
+ 'M165 250 L139 202 Q91 123 168 62 Q209 -8 263 31 Q347 -12 394 99 Q425 162 385 210 L361 244 L360 209 Q299 219 309 171 Q343 102 264 104 Q191 99 218 168 Q225 217 165 214 Z',
+ 'M162 226 L145 198 Q123 77 171 67 Q253 -17 344 60 Q397 78 365 219 L350 176 Q344 98 262 111 Q174 100 171 156 Z',
+ 'M164 238 L138 196 Q86 134 145 70 Q177 11 231 18 Q274 -6 308 27 Q370 26 398 109 Q422 156 377 204 L359 240 L358 190 Q316 195 310 146 Q295 115 287 161 L258 198 L205 177 L166 194 Z',
+ 'M164 244 L143 201 Q104 92 161 69 Q215 2 284 14 Q328 10 341 58 Q425 77 376 200 L359 242 L356 181 Q341 92 262 111 Q176 99 164 180 Z'
+].forEach(hair=>cuts.push({eyes:[260,211],span:92,hair}));
 const $=s=>document.querySelector(s);
 const canvas=$('#portrait'), ctx=canvas.getContext('2d',{willReadFrequently:true});
 const pictures=[], masks=[], hero=new Image(), sheet=new Image();
@@ -14,20 +23,67 @@ const clamp=(n,min=0,max=1)=>Math.max(min,Math.min(max,n));
 const buffer=(w=512,h=w)=>Object.assign(document.createElement('canvas'),{width:w,height:h});
 const loadImages=async()=>{
  hero.src=window.heroURL;sheet.src=window.sheetURL;
- await Promise.all([hero.decode(),sheet.decode()]);
+ const men=new Image(),before=new Image();
+ men.src=window.menURL;before.src=window.beforeURL;
+ await Promise.all([hero.decode(),sheet.decode(),men.decode(),before.decode()]);
  pictures.push(hero);
- for(let k=0;k<6;k++){
-  const c=buffer();c.getContext('2d').drawImage(sheet,512*(k%3)+1,Math.floor(k/3)*512+1,510,510,0,0,512,512);
+ for(let k=0;k<12;k++){
+  const id=k===11?5:k<5?k:k-5;
+  const c=buffer();c.getContext('2d').drawImage(k<5||k===11?sheet:men,512*(id%3)+1,Math.floor(id/3)*512+1,510,510,0,0,512,512);
   pictures.push(c);
  }
+ pictures.push(before);
 };
+// Two moving-average passes approximate a Gaussian even on iOS browsers
+// that do not implement CanvasRenderingContext2D.filter.
+function softMask(a,n,r){
+ let src=new Float32Array(n*n),dst=new Float32Array(n*n);
+ for(let i=0;i<src.length;i++)src[i]=a[4*i+3];
+ for(let pass=0;pass<4;pass++){
+  for(let y=0;y<n;y++){
+   const start=y*n;
+   let sum=src[start]*r;
+   for(let j=0;j<=r;j++)sum+=src[start+j];
+   for(let x=0;x<n;x++){
+    dst[x*n+y]=sum/(2*r+1);
+    sum+=src[start+Math.min(n-1,x+r+1)]-src[start+Math.max(0,x-r)];
+   }
+  }
+  [src,dst]=[dst,src];
+ }
+ return src;
+}
+function mensMask(k,x,y,lum,edge,red,blue){
+ const dx=Math.abs(x-260);
+ const inner=dx<94&&y>86;
+ let dark=clamp(((inner?164:178)-lum)/(inner?83:58));
+ if(k===11){
+  // Distinguish silvery strands from both the warm backdrop and forehead.
+  dark=Math.max(dark,clamp((29-(red-blue))/19)*clamp((205-lum)/52));
+ }
+ let alpha=Math.max(clamp((edge-.58)*2.65),dark*clamp((edge-.012)*6));
+ if(inner){
+  const browEdge=k===8?64:k===10?71:85;
+  const low=k===6?168:k===10?176:162;
+  const brow=clamp((browEdge-dx)/12)*clamp((y-low)/11);
+  alpha*=1-brow;
+  if(k===8&&y>168&&dx<85)alpha*=clamp((dx-48)/21);
+  if(k===10&&y>156&&dx<40)alpha=dark*clamp((196-y)/13)*clamp(edge*3);
+  if(y>100&&edge<.94)alpha*=clamp((187-lum)/57);
+ }
+ if(y>187){
+  alpha*=clamp((dx-91)/9)*clamp((244-y)/25);
+  if(dx>101)alpha*=clamp((218-y)/20);
+ }
+ if(k===9&&dx>89&&y>127)alpha*=clamp((218-y)/60);
+ return alpha;
+}
 // Blend the traced boundary with pixel luminance to retain fine strands and translucent fringe.
 function segment(k){
  const img=pictures[k], n=img.width, c=buffer(n), g=c.getContext('2d',{willReadFrequently:true});
  g.scale(n/512,n/512);g.fill(new Path2D(cuts[k].hair));
  const a=g.getImageData(0,0,n,n).data;
- g.clearRect(0,0,512,512);g.filter='blur('+Math.round(n*0.012)+'px)';g.fill(new Path2D(cuts[k].hair));g.filter='none';
- const edge=g.getImageData(0,0,n,n).data;
+ const edge=softMask(a,n,Math.round(n*(k>=6?.012:.014)));
  g.drawImage(img,0,0,512,512);
  const pix=g.getImageData(0,0,n,n), d=pix.data;
  const highlights=k===0?[[192,86,26,44],[144,189,21,18]]:k===2?[[202,61,18,30],[160,209,34,23],[155,356,14,39]]:[[178,90,29,26],[139,145,25,49],[131,222,19,39]];
@@ -35,7 +91,15 @@ function segment(k){
   const x=(i/4%n)*512/n,y=Math.floor(i/4/n)*512/n;
   const luminance=d[i]*.32+d[i+1]*.57+d[i+2]*.11;
   const center=x>185&&x<340&&y>90&&y<306;
-  let alpha=edge[i+3]/255;
+  let alpha=edge[i/4]/255;
+  if(k>=6){
+   const weight=mensMask(k,x,y,luminance,alpha,d[i],d[i+2]);
+   if(weight<.99){
+    const spill=(1-weight)*.56;
+    for(let j=0;j<3;j++)d[i+j]=Math.max(10,d[i+j]*(1-spill));
+   }
+   d[i+3]=Math.round(weight*255);continue;
+  }
   const fringe=cuts[k].bangs&&center&&y>119&&y<185&&x>200&&x<315;
   const cutoff=fringe?176:center?156:180;
   const dark=clamp((cutoff-luminance)/(fringe?77:44));
@@ -43,9 +107,9 @@ function segment(k){
   else{
    const core=clamp((alpha-.6)*2.6);
    alpha=core+(1-core)*dark*clamp((alpha-.025)*4);
-   if(center&&a[i+3]===0)alpha*=clamp((edge[i+3]/255-.18)*3.3);
+   if(center&&a[i+3]===0)alpha*=clamp((edge[i/4]/255-.18)*3.3);
   }
-  const high=clamp((216-x)/24)*clamp((190-y)/40)*clamp((edge[i+3]-90)/87);
+  const high=clamp((216-x)/24)*clamp((190-y)/40)*clamp((edge[i/4]-90)/87);
   if(y>210||x<186||x>342||y<120){
    const limit=k===3?125:k===2||k===4?184:198;
    alpha*=Math.max(high,clamp((limit-luminance)/48));
@@ -72,7 +136,7 @@ function segment(k){
    const width=k===2?49:44;
    alpha*=1-clamp((y-(k===2?143:166))/12)*clamp((width+5-Math.abs(x-261))/7)*clamp((212-y)/14);
   }
-  const inside=clamp((edge[i+3]-135)/106);
+  const inside=clamp((edge[i/4]-135)/106);
   if(y<105||x<203&&y<225){
    const specular=clamp((223-x)/32)*clamp((232-y)/34);
    alpha=Math.max(alpha,inside*specular);
@@ -80,14 +144,26 @@ function segment(k){
   if(k===0||k===2||k===4){
    for(const [cx,cy,rx,ry] of highlights){
     if(Math.abs(x-cx)>rx*2||Math.abs(y-cy)>ry*2)continue;
-    alpha=Math.max(alpha,clamp(2-((x-cx)/rx)**2-((y-cy)/ry)**2)*clamp((edge[i+3]-55)/127));
+    alpha=Math.max(alpha,clamp(2-((x-cx)/rx)**2-((y-cy)/ry)**2)*clamp((edge[i/4]-55)/127));
    }
+  }
+  if(k===4){
+   // Keep the curls, discard the light neckline and shoulder of the source.
+   const end=clamp((y-335)/38);
+   alpha*=1-end*clamp((luminance-80)/56);
+   alpha*=clamp((403-y)/18);
+   if(x<180||y<60)alpha*=1-clamp((luminance-154)/48)*clamp((53-(d[i]-d[i+2]))/24);
+   if(y>310&&alpha<.96){
+    const loss=(1-alpha)*.43;
+    for(let j=0;j<3;j++)d[i+j]*=1-loss;
+   }
+   if(y>136&&y<193&&Math.abs(x-262)<54)alpha*=clamp((160-luminance)/75);
   }
   d[i+3]=Math.round(alpha*255);
  }
  masks[k]=pix;return pix;
 }
-const shades=[[22,20,23],[51,33,29],[86,49,35],[157,100,65],[121,95,81],[104,34,51]];
+const shades=[[22,20,23],[51,33,29],[86,49,35],[157,100,65],[121,95,81],[104,34,51],[106,104,105]];
 let layer,layerKey='',base=null,pose=null;
 const defaults=()=>({size:100,width:100,angle:0,x:0,y:0});
 let shift=defaults(),comparing=false,editing=false;
@@ -97,7 +173,7 @@ function hairLayer(k,t){
  const source=masks[k]||segment(k);
  const p=new ImageData(new Uint8ClampedArray(source.data),source.width,source.height),d=p.data;
  if(t!==products[k].tone){
-  const ref=[53,42,75,40,78,49][k];
+  const ref=[53,42,75,40,78,49,32,35,44,33,47,87][k];
   const target=shades[t];
   for(let i=0;i<d.length;i+=4){
    if(!d[i+3])continue;
@@ -105,7 +181,7 @@ function hairLayer(k,t){
    const light=clamp((value-ref)/(240-ref));
    for(let j=0;j<3;j++){
     const middle=target[j];
-    const peak=[183,195,227,252,237,213][t];
+    const peak=[183,195,227,252,237,213,235][t];
     d[i+j]=value<ref?middle*Math.pow(value/ref,.86):middle+(peak-middle)*Math.pow(light,1.22);
    }
   }
@@ -119,7 +195,7 @@ const hairSurface=buffer(1200);
 // Fill the space behind the jaw with the darker, inner hair layer. Never draw
 // this backing over the face itself. Fade it out before it reaches the neck.
 function innerHair(k,fit){
- if(!fit.jaw||k===5)return;
+ if(!fit.jaw||k>=5)return;
  const strength=clamp(1-Math.hypot(shift.x,shift.y)/fit.span-Math.abs(shift.size-100)/32-Math.abs(shift.angle)/25);
  if(!strength)return;
  ctx.save();
@@ -167,17 +243,31 @@ function drawWornHair(k,where,wig){
  const extra=long?clamp((550-where.y-shift.y)/sy+ey+Math.abs(angle)*200-512,0,240):0;
  const drift=clamp(Math.sin(angle)*.76*sy/sx,-.8,.8);
  const ratio=wig.height/512;
- const crown=where.crown;
+ const headroom=(where.y-14)/((ey-15)*where.up/info.span);
+ const crown=Math.min(where.crown,clamp(headroom,.87,1.03));
  g.drawImage(wig,0,0,wig.width,ey*ratio,-ex,-ey*crown,512,ey*crown+.4);
  g.drawImage(wig,0,ey*ratio,wig.width,(jaw-ey)*ratio,-ex,0,512,jaw-ey+.4);
  const length=512-jaw+extra;
- const slices=Math.abs(angle)>.06&&k!==5?16:1;
+ const slices=Math.abs(angle)>.06&&k<5?16:1;
  for(let i=0;i<slices;i++){
   const step=length/slices,top=step*i;
   const a=drift*top*top/(length+40),b=drift*(top+step)**2/(length+40);
   g.save();g.translate(a,jaw-ey+top);g.transform(1,0,(b-a)/step,1,0,0);
   g.drawImage(wig,0,(jaw+(512-jaw)*i/slices)*ratio,wig.width,(512-jaw)*ratio/slices,-ex,0,512,step+.45);
   g.restore();
+ }
+ if(where.glasses){
+  // Keep the front of the glasses visible when hair overlaps the temples.
+  g.setTransform(1200/512,0,0,1200/512,0,0);
+  g.translate(where.x,where.y);g.rotate(where.rotation);
+  g.scale(where.span,where.up*.62);g.globalCompositeOperation='destination-out';
+  for(const side of [-1,1]){
+   const cx=side*.49;
+   const lens=g.createRadialGradient(cx,.09,.28,cx,.09,.63);
+   lens.addColorStop(0,'#000');lens.addColorStop(.58,'#000');lens.addColorStop(1,'transparent');
+   g.fillStyle=lens;g.fillRect(cx-.64,-.56,1.28,1.3);
+  }
+  g.globalCompositeOperation='source-over';
  }
  innerHair(k,where);
  ctx.save();
@@ -191,11 +281,11 @@ function paint(){
  if(!pictures.length)return;
  const k=selected, plain=!base&&!Object.keys(shift).some(key=>shift[key]!==defaults()[key]);
  ctx.setTransform(canvas.width/512,0,0,canvas.height/512,0,0);
- ctx.drawImage(base||(plain&&!comparing?pictures[k]:pictures[6]),0,0,512,512);
+ ctx.drawImage(base||(plain&&!comparing?pictures[k]:pictures[k>=6?13:12]),0,0,512,512);
  if(base&&!pose)return;
  if(comparing||plain&&color===products[k].tone)return;
  if(base)return drawWornHair(k,pose,hairLayer(k,color));
- const info=cuts[k], where=plain?{...info,x:info.eyes[0],y:info.eyes[1],rotation:0}:pose||modelPose;
+ const info=cuts[k], where=plain?{...info,x:info.eyes[0],y:info.eyes[1],rotation:0}:k>=6?{x:260,y:204,span:89,rotation:0}:modelPose;
  const scale=(where.up||where.span)/info.span*shift.size/100;
  ctx.save();
  ctx.translate(where.x+shift.x,where.y+shift.y);

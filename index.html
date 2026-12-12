@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#fffaf8">
 <title>Velora 假发试戴馆 · 在线试戴</title>
 <link rel="icon" href="mark.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
 <header>
@@ -50,7 +50,9 @@
   <input hidden type="file" accept="image/*" id="file">
  </section>
  <section id="picker" aria-label="假发款式及颜色">
-  <div class="row heading"><h1>选择发型<i data-i="spark"></i></h1><button id="filter" data-open="filter"><i data-i="filter"></i><span>筛选</span></button></div>
+  <div class="row heading"><h1>选择发型<i data-i="spark"></i></h1>
+   <div id="collections" role="group" aria-label="款式系列"><button data-collection="women">女款</button><button data-collection="men">男款</button></div>
+   <button id="filter" data-open="filter"><i data-i="filter"></i><span>筛选</span></button></div>
   <div id="categories" aria-label="发型分类"></div>
   <div id="styles" class="grid"></div>
   <div class="colors">
@@ -64,7 +66,8 @@
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <script src="assets/hero.js"></script>
 <script src="assets/sheet.js"></script>
-<script src="tryon.js?v=2"></script>
-<script src="fit.js?v=2"></script>
-<script src="app.js?v=2"></script>
+<script src="assets/men.js"></script>
+<script src="tryon.js?v=3"></script>
+<script src="fit.js?v=3"></script>
+<script src="app.js?v=3"></script>
 </body></html>

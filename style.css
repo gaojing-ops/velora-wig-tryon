@@ -141,7 +141,7 @@ body:has(dialog[open]){overflow:hidden}
  nav button:first-child,nav button:nth-child(2){display:none}
  #likes{margin-left:17px;padding:4px 0;gap:5px}#likes svg{width:17px}
  main.shell{display:block;margin:14px auto 30px}
- #mirror{position:relative;top:0}.stage{border-radius:17px;max-height:53svh;max-width:100%;margin:auto}
+ #mirror{position:relative;top:0}.stage{border-radius:17px;width:min(100%,max(290px,53svh));margin:auto}
  .round{width:34px;height:34px}.round svg{width:17px}
  #subject{height:33px;font-size:12px;padding:0 11px;gap:4px}
  .tools{bottom:12px}.tools button{font-size:13px;height:38px;padding:0 13px}
@@ -176,3 +176,9 @@ body:has(dialog[open]){overflow:hidden}
 #mode{width:100%;height:44px}
 @media(max-width:970px){#reselect{left:12px;top:60px}}
 @media(max-width:780px){#reselect{top:52px;font-size:12px;height:32px;padding:0 12px}}
+#collections{display:flex;gap:3px;margin-left:20px;margin-right:auto;padding:3px;background:#f2ebe9;border-radius:24px}
+#collections button{border-radius:20px;height:32px;min-width:68px;font-size:15px;color:#695b5d}
+#collections [aria-pressed=true]{background:white;color:var(--wine);box-shadow:0 1px 5px #714a451c;font-weight:600}
+.swatch[aria-label="银灰色"]{filter:grayscale(1)}
+@media(max-width:980px){#collections{margin-left:12px}#collections button{min-width:54px;height:30px;font-size:14px}#swatches{gap:6px}.swatch{width:min(10.4vw,42px)}}
+@media(max-width:355px){#collections{margin-left:5px}#collections button{min-width:46px}h1{font-size:20px;gap:4px}#filter{padding-left:4px}}
