@@ -26,7 +26,7 @@ main.shell{margin:clamp(26px,4.4vh,48px) auto 38px;display:grid;grid-template-co
 .stage{background:#ebdfd7;border-radius:22px;position:relative;isolation:isolate;overflow:hidden;aspect-ratio:1}
 canvas{display:block;width:100%;height:100%}
 .corner{position:absolute;top:20px;gap:12px;flex-direction:column}
-.left{left:20px;align-items:flex-start}.right{right:20px}
+.left{left:20px;align-items:flex-start;z-index:1}.right{right:20px}
 .glass{background:#fffdfaf0;backdrop-filter:blur(14px);box-shadow:0 2px 12px #411d1810;color:#392c2b}
 #subject{font-size:14px;padding:0 14px;border-radius:30px;gap:7px;height:39px}
 #subject svg{width:17px}#subject svg:last-child{width:14px}
@@ -162,3 +162,17 @@ body:has(dialog[open]){overflow:hidden}
  .chip{padding:0 5px;font-size:12px}#likes{margin-left:12px}
  .grid{column-gap:7px}
 }
+#reselect{position:absolute;left:20px;top:69px;border-radius:22px;height:36px;padding:0 16px;font-size:14px;z-index:0}
+#loading{display:flex;gap:14px;align-items:center;pointer-events:auto;white-space:nowrap}
+#skip{color:#ffe0db;text-decoration:underline;text-underline-offset:4px}
+.people .dialogTitle{margin-bottom:8px}
+#sourceView{position:relative;margin:auto}
+#sourceView canvas{height:auto;touch-action:manipulation;border-radius:12px}
+#sourceView.manual canvas{cursor:crosshair}
+.personSpot,.eyeDot{position:absolute;display:grid;place-items:center;border:2px solid white;box-shadow:0 0 0 2px var(--wine);border-radius:50%;transform:translate(-50%,-40%);color:#fff;font-size:18px;font-weight:bold;background:#37112016;aspect-ratio:1;cursor:pointer;text-shadow:0 1px 4px #21040b}
+.personSpot:hover{background:#3711204d}
+.eyeDot{width:14px;transform:translate(-50%,-50%);pointer-events:none;background:var(--wine)}
+#faceChoices{display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin:16px 0}
+#mode{width:100%;height:44px}
+@media(max-width:970px){#reselect{left:12px;top:60px}}
+@media(max-width:780px){#reselect{top:52px;font-size:12px;height:32px;padding:0 12px}}

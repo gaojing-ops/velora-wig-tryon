@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#fffaf8">
 <title>Velora 假发试戴馆 · 在线试戴</title>
 <link rel="icon" href="mark.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
 <header>
@@ -39,7 +39,8 @@
     <label>旋转<input type="range" id="angle" min="-60" max="60" value="0"><output>0°</output></label>
     <small>在照片上拖动发型，调整佩戴位置</small>
    </div>
-   <div id="loading" hidden>正在定位五官…</div>
+   <button id="reselect" class="glass" hidden>重新选脸</button>
+   <div id="loading" hidden>正在定位人脸…<button id="skip">手动定位</button></div>
   </div>
   <div class="actions">
    <button class="primary" data-file><i data-i="upload"></i><span id="uploadText">上传照片试戴</span></button>
@@ -63,6 +64,7 @@
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <script src="assets/hero.js"></script>
 <script src="assets/sheet.js"></script>
-<script src="tryon.js"></script>
-<script src="app.js"></script>
+<script src="tryon.js?v=2"></script>
+<script src="fit.js?v=2"></script>
+<script src="app.js?v=2"></script>
 </body></html>

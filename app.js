@@ -94,6 +94,7 @@ function reveal(){
 function wear(k){
  if(selected!==k){selected=k;color=products[k].tone}
  edit(false);paint();drawPicker();reveal();
+ if(original&&!pose&&!dialog.open)pickPerson(!faces.length);
 }
 function edit(on){
  editing=on;$('#adjust').hidden=!on;
@@ -142,7 +143,7 @@ function show(kind){
  if(kind==='preview'){
   const view=buffer(canvas.width);view.getContext('2d').drawImage(canvas,0,0);content.append(view);
  }else if(kind==='guide'){
-  content.innerHTML='<ol class="instructions"><li><b>拍一张清晰的正面照</b><p>请把头发扎起、露出额头，正对镜头，留出头顶空间。照片里只保留一张脸。</p></li><li><b>试发型，换发色</b><p>点选款式和发色。按住「按住对比」可以查看原照。试戴采用图片叠加，原有头发可能露出。</p></li><li><b>调整并保存</b><p>打开「微调发型」，拖动头发或调整大小、宽度和角度。点击下载图标保存效果，或复制款式发给店主。</p></li></ol><p>只在本机处理照片。切换到模特或刷新网页即可清除照片。收藏仅记录款式。图中款式与价格为演示数据。</p><button class="primary">开始试戴</button>';
+  content.innerHTML='<ol class="instructions"><li><b>拍一张清晰的正面照</b><p>请把头发扎起、露出额头，正对镜头，留出头顶空间。若选错人，点「重新选脸」。漏识别时，在原图依次点两只眼睛的中心。</p></li><li><b>试发型，换发色</b><p>点选款式和发色。按住「按住对比」可以查看原照。试戴采用图片叠加，原有头发可能露出。</p></li><li><b>调整并保存</b><p>打开「微调发型」，拖动头发或调整大小、宽度和角度。点击下载图标保存效果，或复制款式发给店主。</p></li></ol><p>只在本机处理照片。切换到模特或刷新网页即可清除照片。收藏仅记录款式。图中款式与价格为演示数据。</p><button class="primary">开始试戴</button>';
   $('#content button').onclick=()=>dialog.close();
  }else if(kind==='likes'||kind==='catalog'){
   const arr=kind==='likes'?favorites:products.map((_,i)=>i);
@@ -162,16 +163,78 @@ function show(kind){
 $('.close').onclick=()=>dialog.close();
 dialog.onclick=e=>{if(e.target===dialog){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close()}};
 all('[data-open]').forEach(el=>el.onclick=()=>show(el.dataset.open));
-let serial=0;
+let serial=0,original=null,faces=[],pending=null;
 function subject(){
  $('#subject span').textContent=base?'我的照片':'模特试戴';
  $('#uploadText').textContent=base?'更换照片':'上传照片试戴';
- $('#loading').hidden=true;shift=defaults();edit(false);
+ $('#loading').hidden=true;$('#reselect').hidden=!original;
+ $('#reselect').textContent=pose?'重新选脸':'选择人脸';
+ shift=defaults();edit(false);
 }
-$('#clear').onclick=()=>{serial++;base=null;pose=null;subject()};
+$('#clear').onclick=()=>{serial++;base=null;pose=null;original=pending=null;faces=[];subject()};
+function fitSelected(face){
+ frame(original,face);subject();reveal();
+ if(face?.turned)toast('脸部转向较大，正面照的两侧会更贴合');
+}
+titles.people='选择试戴的人';
+function pickPerson(manual=false){
+ if(!original)return;
+ show('people');
+ const w=original.width,h=original.height;
+ let points=[];
+ content.innerHTML='<p id="hint"></p><div id="sourceView"><canvas></canvas></div><div id="faceChoices"></div><button id="mode" class="secondary"></button>';
+ const view=$('#sourceView'),preview=$('#sourceView canvas'),hint=$('#hint'),mode=$('#mode');
+ const zoom=Math.min(1,1350/Math.max(w,h));
+ view.style.width='min(100%,'+(54*w/h)+'dvh)';
+ preview.width=w*zoom;preview.height=h*zoom;
+ preview.getContext('2d').drawImage(original,0,0,preview.width,preview.height);
+ function finish(face){dialog.close();fitSelected(face)}
+ function mark(p,cls){
+  const dot=document.createElement('span');dot.className=cls;
+  dot.style.left=p.x/w*100+'%';dot.style.top=p.y/h*100+'%';view.append(dot);return dot;
+ }
+ function refresh(){
+  view.querySelectorAll('span').forEach(el=>el.remove());
+  $('#faceChoices').replaceChildren();view.classList.toggle('manual',manual);
+  if(manual){
+   hint.textContent=points.length?'再点同一个人的另一只眼睛中心。':'在原图上依次点两只眼睛的中心，左右顺序不限。';
+   points.forEach(p=>mark(p,'eyeDot'));
+   mode.textContent=points.length?'重新点选':faces.length?'返回人脸列表':'取消';
+   mode.onclick=()=>{if(points.length)points=[];else if(faces.length)manual=false;else return dialog.close();refresh()};
+  }else{
+   hint.textContent='点选要试戴的人。如果没框准，可以手动点眼睛定位。';
+   faces.forEach((p,i)=>{
+    const spot=mark(p,'personSpot');
+    spot.textContent=i+1;spot.style.width=p.span*2.45/w*100+'%';
+    spot.onclick=()=>finish(p);
+    const b=document.createElement('button');b.className='chip';b.textContent='人脸 '+(i+1);
+    b.onclick=()=>finish(p);$('#faceChoices').append(b);
+   });
+   mode.textContent='手动点眼睛定位';mode.onclick=()=>{manual=true;refresh()};
+  }
+ }
+ preview.onclick=e=>{
+  if(!manual)return;
+  const rect=preview.getBoundingClientRect();
+  const next={x:(e.clientX-rect.left)*w/rect.width,y:(e.clientY-rect.top)*h/rect.height};
+  if(!points.length){points.push(next);refresh();return}
+  const [a,b]=[points[0],next].sort((l,r)=>l.x-r.x);
+  const span=Math.hypot(b.x-a.x,b.y-a.y);
+  if(span*rect.width/w<6||span>Math.min(w,h)*.62){
+   hint.textContent='请点同一个人的另一只眼睛，或重新点选。';return;
+  }
+  finish({x:(a.x+b.x)/2,y:(a.y+b.y)/2,span,rotation:Math.atan2(b.y-a.y,b.x-a.x)});
+ };
+ refresh();
+}
+$('#reselect').onclick=()=>pickPerson(!faces.length);
+$('#skip').onclick=()=>{
+ if(!pending)return;
+ serial++;original=pending;pending=null;faces=[];fitSelected(null);pickPerson(true);
+};
 async function tryPhoto(source){
  const id=++serial;
- $('#loading').hidden=false;reveal();
+ pending=null;$('#skip').hidden=true;$('#loading').hidden=false;$('#reselect').hidden=true;reveal();
  try{
   let img=source;
   if(source instanceof File){
@@ -179,17 +242,22 @@ async function tryPhoto(source){
    const url=URL.createObjectURL(source);img=new Image();
    try{img.src=url;await img.decode()}finally{URL.revokeObjectURL(url)}
   }
-  const face=await findFace(img).catch(e=>{console.warn('人脸定位不可用',e);return null});
   if(id!==serial)return;
-  frame(img,face);subject();
-  if(!face){edit(true);toast('未定位到人脸，请拖动发型并调整大小')}
- }catch(err){if(id===serial){$('#loading').hidden=true;toast('无法读取，请使用 32MB 以内的 JPG、PNG 或 WebP 照片')}}
+  const s=Math.min(1,2400/Math.max(img.width,img.height)),photo=buffer(Math.round(img.width*s),Math.round(img.height*s));
+  photo.getContext('2d').drawImage(img,0,0,photo.width,photo.height);
+  pending=photo;$('#skip').hidden=false;
+  const result=await findFaces(photo,()=>id===serial).catch(e=>{console.warn('人脸定位不可用',e);return []});
+  if(id!==serial)return;
+  original=photo;pending=null;faces=result;
+  fitSelected(faces.length===1?faces[0]:null);
+  if(faces.length!==1)pickPerson(!faces.length);
+ }catch(err){if(id===serial){pending=null;$('#loading').hidden=true;$('#reselect').hidden=!original;toast('无法读取，请使用 32MB 以内的 JPG、PNG 或 WebP 照片')}}
 }
 all('[data-file]').forEach(el=>el.onclick=()=>$('#file').click());
 $('#file').onchange=e=>{const file=e.target.files[0];e.target.value='';if(file)tryPhoto(file)};
 let stream,request=0;
 function stopCamera(){request++;stream?.getTracks().forEach(t=>t.stop());stream=null}
-dialog.onclose=()=>{stopCamera();content.replaceChildren()};
+dialog.onclose=()=>{if(dialog.open)return;stopCamera();content.replaceChildren()};
 async function camera(){
  show('camera');const id=++request;
  content.innerHTML='<video autoplay muted playsinline></video><p>请允许使用摄像头，正对镜头并露出整个头部。</p><button class="primary" disabled>'+icon('camera')+'拍摄</button>';

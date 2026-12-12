@@ -8,7 +8,7 @@ const cuts = [
  {eyes:[261,189],span:72,hair:'M171 224 L154 184 Q115 140 160 90 Q213 -3 306 25 Q402 50 379 188 L360 192 L344 226 Q344 125 294 111 Q273 149 228 173 L211 174 Q180 188 171 224Z'}
 ];
 const $=s=>document.querySelector(s);
-const canvas=$('#portrait'), ctx=canvas.getContext('2d');
+const canvas=$('#portrait'), ctx=canvas.getContext('2d',{willReadFrequently:true});
 const pictures=[], masks=[], hero=new Image(), sheet=new Image();
 const clamp=(n,min=0,max=1)=>Math.max(min,Math.min(max,n));
 const buffer=(w=512,h=w)=>Object.assign(document.createElement('canvas'),{width:w,height:h});
@@ -92,7 +92,8 @@ let layer,layerKey='',base=null,pose=null;
 const defaults=()=>({size:100,width:100,angle:0,x:0,y:0});
 let shift=defaults(),comparing=false,editing=false;
 function hairLayer(k,t){
- if(layerKey===k+':'+t)return layer;
+ const key=k+':'+t+':'+(base?'photo':'model');
+ if(layerKey===key)return layer;
  const source=masks[k]||segment(k);
  const p=new ImageData(new Uint8ClampedArray(source.data),source.width,source.height),d=p.data;
  if(t!==products[k].tone){
@@ -109,22 +110,97 @@ function hairLayer(k,t){
    }
   }
  }
- layer=buffer(p.width);layer.getContext('2d').putImageData(p,0,0);layerKey=k+':'+t;
+ if(base&&pose?.lighting)matchLighting(p,k,pose.lighting);
+ layer=buffer(p.width);layer.getContext('2d').putImageData(p,0,0);layerKey=key;
  return layer;
 }
 const modelPose={x:261,y:188,span:74,rotation:0};
+const hairSurface=buffer(1200);
+// Fill the space behind the jaw with the darker, inner hair layer. Never draw
+// this backing over the face itself. Fade it out before it reaches the neck.
+function innerHair(k,fit){
+ if(!fit.jaw||k===5)return;
+ const strength=clamp(1-Math.hypot(shift.x,shift.y)/fit.span-Math.abs(shift.size-100)/32-Math.abs(shift.angle)/25);
+ if(!strength)return;
+ ctx.save();
+ const boundary=new Path2D();
+ boundary.rect(0,0,512,512);
+ const span=fit.span;
+ const jaw=fit.jaw.map(([x,y])=>[x+(x-fit.x)*.028,y+(y-fit.y)*.02]);
+ boundary.moveTo(...jaw[0]);
+ for(const p of jaw.slice(1))boundary.lineTo(...p);
+ boundary.lineTo(fit.x+span*1.15,fit.y-span*.9);
+ boundary.lineTo(fit.x-span*1.15,fit.y-span*.9);
+ boundary.closePath();
+ ctx.clip(boundary,'evenodd');
+ ctx.translate(fit.x,fit.y);
+ ctx.rotate(fit.rotation);
+ ctx.scale(span,fit.up);
+ const rgb=shades[color].map(v=>Math.round(v*.36));
+ const tone=alpha=>'rgba('+rgb.join(',')+','+alpha+')';
+ for(const side of [-1,1]){
+  ctx.save();ctx.scale(side,1);
+  const depth=k===1?1.65:2.04;
+  const ink=ctx.createLinearGradient(.58,0,1.41,0);
+  ink.addColorStop(0,tone(0));ink.addColorStop(.27,tone(.95));ink.addColorStop(.74,tone(.98));ink.addColorStop(1,tone(0));
+  ctx.beginPath();ctx.moveTo(.64,.34);ctx.lineTo(1.28,.30);
+  ctx.quadraticCurveTo(1.42,depth-.18,.71,depth);
+  ctx.lineTo(.58,1.25);ctx.closePath();
+  ctx.globalAlpha=strength*.72;ctx.fillStyle=ink;ctx.fill();
+  ctx.restore();
+ }
+ ctx.restore();
+}
+function drawWornHair(k,where,wig){
+ const info=cuts[k], [ex,ey]=info.eyes;
+ const angle=where.rotation+shift.angle*Math.PI/180;
+ const sx=where.span/info.span*shift.size/100*shift.width/100;
+ const sy=where.up/info.span*shift.size/100;
+ const g=hairSurface.getContext('2d',{willReadFrequently:true});
+ g.resetTransform();g.clearRect(0,0,1200,1200);
+ g.setTransform(1200/512,0,0,1200/512,0,0);
+ g.translate(where.x+shift.x,where.y+shift.y);
+ g.rotate(angle);
+ g.scale(sx,sy);
+ // Anchor bangs to the eyes. Below the jaw ease long strands back towards gravity.
+ const long=k===0||k===3, jaw=ey+info.span*1.12;
+ const extra=long?clamp((550-where.y-shift.y)/sy+ey+Math.abs(angle)*200-512,0,240):0;
+ const drift=clamp(Math.sin(angle)*.76*sy/sx,-.8,.8);
+ const ratio=wig.height/512;
+ const crown=where.crown;
+ g.drawImage(wig,0,0,wig.width,ey*ratio,-ex,-ey*crown,512,ey*crown+.4);
+ g.drawImage(wig,0,ey*ratio,wig.width,(jaw-ey)*ratio,-ex,0,512,jaw-ey+.4);
+ const length=512-jaw+extra;
+ const slices=Math.abs(angle)>.06&&k!==5?16:1;
+ for(let i=0;i<slices;i++){
+  const step=length/slices,top=step*i;
+  const a=drift*top*top/(length+40),b=drift*(top+step)**2/(length+40);
+  g.save();g.translate(a,jaw-ey+top);g.transform(1,0,(b-a)/step,1,0,0);
+  g.drawImage(wig,0,(jaw+(512-jaw)*i/slices)*ratio,wig.width,(512-jaw)*ratio/slices,-ex,0,512,step+.45);
+  g.restore();
+ }
+ innerHair(k,where);
+ ctx.save();
+ ctx.shadowColor='rgba(28,12,8,.35)';
+ ctx.shadowBlur=9*clamp(sy,.7,1.5);
+ ctx.shadowOffsetY=4*sy;ctx.shadowOffsetX=-where.lighting.direction*5;
+ ctx.drawImage(hairSurface,0,0,512,512);
+ ctx.restore();
+}
 function paint(){
  if(!pictures.length)return;
  const k=selected, plain=!base&&!Object.keys(shift).some(key=>shift[key]!==defaults()[key]);
  ctx.setTransform(canvas.width/512,0,0,canvas.height/512,0,0);
  ctx.drawImage(base||(plain&&!comparing?pictures[k]:pictures[6]),0,0,512,512);
+ if(base&&!pose)return;
  if(comparing||plain&&color===products[k].tone)return;
+ if(base)return drawWornHair(k,pose,hairLayer(k,color));
  const info=cuts[k], where=plain?{...info,x:info.eyes[0],y:info.eyes[1],rotation:0}:pose||modelPose;
- const scale=where.span/info.span*shift.size/100;
+ const scale=(where.up||where.span)/info.span*shift.size/100;
  ctx.save();
  ctx.translate(where.x+shift.x,where.y+shift.y);
  ctx.rotate(where.rotation+shift.angle*Math.PI/180);
- ctx.scale(scale*shift.width/100,scale);
+ ctx.scale(where.span/info.span*shift.size/100*shift.width/100,scale);
  const wig=hairLayer(k,color);
  if(!plain&&(k===0||k===3)){
   const tail=clamp((512-where.y)/scale+info.eyes[1]+Math.abs(where.rotation)*185-512,0,125);
@@ -135,52 +211,62 @@ function paint(){
  ctx.restore();
 }
 let initDetector;
-function addScript(file){
+function addScript(file,doc=document){
  return new Promise((resolve,reject)=>{
-  const s=document.createElement('script');s.onload=resolve;s.onerror=reject;
-  s.src='assets/'+file+'.js';document.head.append(s);
+  const s=doc.createElement('script');s.onload=resolve;s.onerror=reject;
+  s.src=window.offlineScripts?.[file]||new URL('assets/'+file+'.js',location.href).href;
+  doc.head.append(s);
  });
 }
 async function detector(){
- await Promise.all([addScript('face-api.min'),addScript('weights')]);
+ // The fallback uses an older TF runtime. Isolate its global registry.
+ const frame=document.createElement('iframe');frame.hidden=true;document.body.append(frame);
+ const doc=frame.contentDocument;
+ await Promise.all([addScript('face-api.min',doc),addScript('weights',doc)]);
+ const {faceapi,models,Uint8Array}=frame.contentWindow;
  await faceapi.tf.setBackend('cpu');
- for(const [name,[spec,data]] of Object.entries(window.models)){
+ for(const [name,[spec,data]] of Object.entries(models)){
   const bytes=Uint8Array.from(atob(data),x=>x.charCodeAt(0));
   const map=faceapi.tf.io.decodeWeights(bytes.buffer,spec);
   faceapi.nets[name].loadFromWeightMap(map);
  }
- window.models=null;
+ frame.contentWindow.models=null;
+ return {faceapi,doc};
 }
-async function findFace(photo){
- initDetector??=detector();await initDetector;
+async function legacyFaces(photo){
+ initDetector??=detector();const {faceapi,doc}=await initDetector;
  const scale=Math.min(1,780/Math.max(photo.width,photo.height));
- const input=buffer(Math.round(photo.width*scale),Math.round(photo.height*scale));
+ const input=doc.createElement('canvas');
+ input.width=Math.round(photo.width*scale);input.height=Math.round(photo.height*scale);
  input.getContext('2d').drawImage(photo,0,0,input.width,input.height);
  for(const inputSize of [320,512]){
-  const match=await faceapi.detectSingleFace(input,new faceapi.TinyFaceDetectorOptions({inputSize,scoreThreshold:.33})).withFaceLandmarks(true);
-  if(!match)continue;
+  const matches=await faceapi.detectAllFaces(input,new faceapi.TinyFaceDetectorOptions({inputSize,scoreThreshold:.40})).withFaceLandmarks(true);
+  if(!matches.length)continue;
+  return matches.map(match=>{
   const p=match.landmarks.positions;
   const eye=i=>[0,1,2,3,4,5].reduce((v,j)=>({x:v.x+p[i+j].x/6,y:v.y+p[i+j].y/6}),{x:0,y:0});
   const left=eye(36),right=eye(42);
   const length=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)/scale;
   const span=length(left,right)*.5+length(p[0],p[16])*.224;
   return {x:(left.x+right.x)/2/scale,y:(left.y+right.y)/2/scale,span,rotation:Math.atan2(right.y-left.y,right.x-left.x)};
+  }).sort((a,b)=>a.x-b.x);
  }
- return null;
+ return [];
 }
 function frame(photo,face){
  const w=photo.width,h=photo.height;
- const short=Math.min(w,h),ideal=face?face.span*7.25:short;
- const side=ideal>short&&ideal<short*1.13?short:Math.min(short*1.55,ideal);
- const offset=(center,n)=>n>=side?clamp(center,0,n-side):clamp(center,n-side,0);
+ const short=Math.min(w,h),ideal=face?Math.max(face.span*7.1,(face.up||face.span)*7.2):short;
+ const side=Math.min(short,ideal);
+ const offset=(center,n)=>clamp(center,0,n-side);
  const x=offset(face?face.x-side*.5:(w-side)*.5,w);
  const y=offset(face?face.y-side*.38:(h-side)*.5,h);
  const c=buffer(1200),g=c.getContext('2d'),zoom=c.width/side;
  g.fillStyle='#eaded6';g.fillRect(0,0,c.width,c.height);
- if(side>Math.min(w,h)){
-  const s=Math.min(w,h);g.filter='blur(36px)';g.drawImage(photo,(w-s)/2,(h-s)/2,s,s,-80,-80,1360,1360);g.filter='none';
- }
  g.drawImage(photo,-x*zoom,-y*zoom,w*zoom,h*zoom);
- base=c;pose=face?{x:(face.x-x)*512/side,y:(face.y-y)*512/side,span:face.span*512/side,rotation:face.rotation}:null;
+ layerKey='';base=c;pose=face?{x:(face.x-x)*512/side,y:(face.y-y)*512/side,span:face.span*512/side,
+  up:(face.up||face.span)*512/side,rotation:face.rotation,turned:face.turned}:null;
+ if(pose){
+  pose.jaw=face.jaw?.map(([a,b])=>[(a-x)*512/side,(b-y)*512/side]);
+  measureScene(base,pose);
+ }
 }
-
