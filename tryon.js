@@ -20,6 +20,11 @@ const $=s=>document.querySelector(s);
 const canvas=$('#portrait'), ctx=canvas.getContext('2d',{willReadFrequently:true});
 const pictures=[], masks=[], hero=new Image(), sheet=new Image();
 const clamp=(n,min=0,max=1)=>Math.max(min,Math.min(max,n));
+const ramp=(lo,hi,v)=>{
+ const t=clamp((v-lo)/(hi-lo));
+ return t*t*(3-2*t);
+};
+const mix=(a,b,t)=>a+(b-a)*t;
 const buffer=(w=512,h=w)=>Object.assign(document.createElement('canvas'),{width:w,height:h});
 const loadImages=async()=>{
  hero.src=window.heroURL;sheet.src=window.sheetURL;
@@ -67,16 +72,105 @@ function mensMask(k,x,y,lum,edge,red,blue){
   const low=k===6?168:k===10?176:162;
   const brow=clamp((browEdge-dx)/12)*clamp((y-low)/11);
   alpha*=1-brow;
-  if(k===8&&y>168&&dx<85)alpha*=clamp((dx-48)/21);
-  if(k===10&&y>156&&dx<40)alpha=dark*clamp((196-y)/13)*clamp(edge*3);
+  if(k===8)alpha*=1-ramp(157,184,y)*(1-ramp(48,71,dx));
+  if(k===10)alpha=mix(alpha,dark*clamp((196-y)/13)*clamp(edge*3),ramp(147,165,y)*(1-ramp(34,46,dx)));
   if(y>100&&edge<.94)alpha*=clamp((187-lum)/57);
  }
- if(y>187){
-  alpha*=clamp((dx-91)/9)*clamp((244-y)/25);
-  if(dx>101)alpha*=clamp((218-y)/20);
- }
+ const temple=ramp(87,101,dx)*(1-ramp(210,244,y));
+ alpha*=mix(1,temple,ramp(174,202,y));
+ alpha*=1-ramp(99,110,dx)*ramp(195,218,y);
  if(k===9&&dx>89&&y>127)alpha*=clamp((218-y)/60);
  return alpha;
+}
+// The straight and bob templates share a pale studio backdrop. At the outer
+// contour the green channel separates hair from the backdrop. At the inside
+// edge red separates hair from the model's skin. These are not interchangeable.
+function straightMatte(p,k,edge){
+ const d=p.data,n=p.width,src=new Uint8ClampedArray(d);
+ const bounds=[];
+ for(let y=0;y<n;y++){
+  const row=y*n;
+  let first=n,last=-1;
+  for(let x=70;x<450;x++){
+   const i=(row+x)*4;
+   if(src[i+1]<146&&src[i]<172){first=Math.min(first,x);last=x}
+  }
+  bounds.push([first,last]);
+ }
+ for(let y=0;y<n;y++){
+  const row=y*n;
+  const near=bounds.slice(Math.max(0,y-6),y+7).filter(b=>b[0]<b[1]);
+  const contour=side=>near.reduce((sum,b)=>sum+b[side],0)/Math.max(1,near.length);
+  const first=contour(0),last=contour(1);
+  // The bob's brightest streak lies across the left outline. Interpolate
+  // over the short gap instead of cutting a notch into its silhouette.
+  const rim=k===1&&y>45&&y<98?210-.9*(y-45):first;
+  for(let x=0;x<n;x++){
+   const i=(row+x)*4;
+   const distance=Math.min(x-Math.min(first,rim),last-x);
+   const rough=edge[row+x]/255;
+   if(distance < -8 || (k===1&&y>340)){d[i+3]=0;continue}
+   const r=src[i],g=src[i+1],b=src[i+2];
+   const dx=Math.abs(x-(k===3?258:261));
+   // A narrow transition at the actual silhouette keeps specular highlights
+   // opaque inside the crown, including both sides of the parting.
+   const bg=x<256?190:177;
+   const depth=ramp(0,6,distance)*ramp(23,34,y);
+   const silhouette=clamp((bg-8-g)/(bg-65))*ramp(-8,0,distance);
+   const solid=mix(silhouette,1,depth*(1-ramp(149,183,g)*ramp(163,240,y)));
+   const partition=ramp(27,43,y)*(1-ramp(80,93,y))*(1-ramp(12,46,dx));
+   const skin=clamp((166-r)/104);
+   const side=skin*ramp(.005,.30,rough);
+   const cheekLimit=mix(51,77,ramp(154,219,y));
+   const facialArea=(1-ramp(cheekLimit,cheekLimit+21,dx))*ramp(84,120,y);
+   let a=mix(Math.max(solid,partition),side,facialArea);
+   const lower=ramp(204,250,y);
+   const jaw=mix(130,163,ramp(293,319,y));
+   a=mix(a,Math.min(solid,clamp((jaw-r)/74)),lower*(1-ramp(92,115,dx)));
+   if(k===1)a*=1-ramp(308,331,y);
+   // Estimate the intensity of skin visible between fine vertical hairs.
+   // Local horizontal contrast rejects the eyebrows, which run horizontally.
+   const fringe=ramp(83,108,y)*(1-ramp(176,190,y))*(1-ramp(44,66,dx));
+   if(fringe>0){
+    let light=g;
+    for(let j=-5;j<=5;j++)light=Math.max(light,src[i+4*j+1]);
+    const detail=clamp((light-g-3)/92);
+    const relative=clamp((Math.max(light,162)-g-4)/121);
+    const brow=ramp(144,164,y)*ramp(8,25,dx);
+    const strands=mix(relative,detail,brow);
+    const tip=1-ramp(163,185,y);
+    const opacity=strands*tip;
+    a=mix(a,opacity,fringe);
+   }
+   // Avoid carrying any part of the original eyes, eyebrows or jaw.
+   const eyeMask=ramp(150,174,y)*(1-ramp(212,253,y))*(1-ramp(47,65,dx));
+   a*=1-eyeMask;
+   if(y>210)a*=1-ramp(210,240,y)*(1-ramp(30,47,dx));
+   if(k===3)a*=1-ramp(243,292,y)*(1-ramp(35,52,dx));
+   // A partially transparent pixel already contains some of the old
+   // backdrop. Recover a dark strand colour before compositing it again.
+   const glare=ramp(91,185,g)*(1-ramp(5,29,distance));
+   const spill=Math.max(1-ramp(.52,.995,a),fringe*ramp(94,151,g),glare*.69);
+   const strand=clamp(g*.35,21,51);
+   d[i]=mix(r,strand+9,spill);
+   d[i+1]=mix(g,strand,spill);
+   d[i+2]=mix(b,strand+1,spill);
+   d[i+3]=Math.round(255*a);
+  }
+ }
+ return p;
+}
+// Bright hair against the studio light is indistinguishable from the wall
+// by colour alone. These left contour samples are 6 reference pixels apart.
+const leftContours={
+ 2:[248,228,217,212,207,202,189,180,177,173,169,166,162,159,157,154,151,147,144,141,138,136,134,132,131,129,127,127,126,121,117,116,120,120,114,113],
+ 4:[212,208,199,190,178,175,167,161,160,155,145,141,141,142,133,125,115,111,106,106,107,108,110,112,107,99,94,92,90,83,82,84,88,84,80,75]
+};
+function leftBoundary(k,y){
+ const points=leftContours[k];
+ const at=clamp((y-28)/6,0,points.length-1);
+ const i=Math.floor(at);
+ return mix(points[i],points[Math.min(i+1,points.length-1)],at-i);
 }
 // Blend the traced boundary with pixel luminance to retain fine strands and translucent fringe.
 function segment(k){
@@ -86,11 +180,12 @@ function segment(k){
  const edge=softMask(a,n,Math.round(n*(k>=6?.012:.014)));
  g.drawImage(img,0,0,512,512);
  const pix=g.getImageData(0,0,n,n), d=pix.data;
+ if(k===1||k===3)return masks[k]=straightMatte(pix,k,edge);
  const highlights=k===0?[[192,86,26,44],[144,189,21,18]]:k===2?[[202,61,18,30],[160,209,34,23],[155,356,14,39]]:[[178,90,29,26],[139,145,25,49],[131,222,19,39]];
  for(let i=0;i<d.length;i+=4){
   const x=(i/4%n)*512/n,y=Math.floor(i/4/n)*512/n;
   const luminance=d[i]*.32+d[i+1]*.57+d[i+2]*.11;
-  const center=x>185&&x<340&&y>90&&y<306;
+  const center=ramp(164,198,x)*(1-ramp(328,356,x))*ramp(74,115,y)*(1-ramp(288,314,y));
   let alpha=edge[i/4]/255;
   if(k>=6){
    const weight=mensMask(k,x,y,luminance,alpha,d[i],d[i+2]);
@@ -100,20 +195,16 @@ function segment(k){
    }
    d[i+3]=Math.round(weight*255);continue;
   }
-  const fringe=cuts[k].bangs&&center&&y>119&&y<185&&x>200&&x<315;
-  const cutoff=fringe?176:center?156:180;
-  const dark=clamp((cutoff-luminance)/(fringe?77:44));
-  if(fringe)alpha=Math.min(1,alpha*1.5)*dark;
-  else{
-   const core=clamp((alpha-.6)*2.6);
-   alpha=core+(1-core)*dark*clamp((alpha-.025)*4);
-   if(center&&a[i+3]===0)alpha*=clamp((edge[i/4]/255-.18)*3.3);
-  }
+  const fringe=cuts[k].bangs?ramp(99,133,y)*(1-ramp(167,190,y))*(1-ramp(44,69,Math.abs(x-258))):0;
+  const dark=clamp((mix(180,156,center)-luminance)/44);
+  const veil=Math.min(1,alpha*1.5)*clamp((176-luminance)/77);
+  const core=clamp((alpha-.6)*2.6);
+  alpha=core+(1-core)*dark*clamp((alpha-.025)*4);
+  if(center&&a[i+3]===0)alpha*=mix(1,clamp((edge[i/4]/255-.18)*3.3),center);
+  alpha=mix(alpha,veil,fringe);
   const high=clamp((216-x)/24)*clamp((190-y)/40)*clamp((edge[i/4]-90)/87);
-  if(y>210||x<186||x>342||y<120){
-   const limit=k===3?125:k===2||k===4?184:198;
-   alpha*=Math.max(high,clamp((limit-luminance)/48));
-  }
+  const limit=k===2||k===4?184:198;
+  alpha*=mix(Math.max(high,clamp((limit-luminance)/48)),1,center*(1-ramp(197,223,y)));
   if(y>200&&x>185&&x<348){
    const neck=clamp((y-210)/40)*clamp((x-185)/25)*clamp((348-x)/25);
    const limit=[140,116,147,108,136,120][k];
@@ -123,24 +214,13 @@ function segment(k){
    const outside=clamp((Math.abs(x-258)-76)/42);
    alpha*=1-outside*clamp((luminance-128)/44);
   }
-  if(k===1||k===3){
-   // The sample fringe overlaps eyebrows. Keep strand detail without copying the brows.
-   if(y>134&&y<198){
-    const brow=clamp((y-144)/14)*clamp((Math.abs(x-260)-10)/14)*clamp((56-Math.abs(x-260))/10);
-    const contrast=clamp(((d[i-8]+d[i+8])*.5-d[i]-4)/38);
-    alpha*=1-brow*(1-contrast);
-    alpha*=1-clamp((y-176)/8)*clamp((59-Math.abs(x-260))/10);
-   }
-  }
   if(k===2||k===5){
    const width=k===2?49:44;
    alpha*=1-clamp((y-(k===2?143:166))/12)*clamp((width+5-Math.abs(x-261))/7)*clamp((212-y)/14);
   }
   const inside=clamp((edge[i/4]-135)/106);
-  if(y<105||x<203&&y<225){
-   const specular=clamp((223-x)/32)*clamp((232-y)/34);
-   alpha=Math.max(alpha,inside*specular);
-  }
+  const specular=clamp((216-x)/32)*clamp((226-y)/34);
+  alpha=Math.max(alpha,inside*specular);
   if(k===0||k===2||k===4){
    for(const [cx,cy,rx,ry] of highlights){
     if(Math.abs(x-cx)>rx*2||Math.abs(y-cy)>ry*2)continue;
@@ -157,8 +237,29 @@ function segment(k){
     const loss=(1-alpha)*.43;
     for(let j=0;j<3;j++)d[i+j]*=1-loss;
    }
-   if(y>136&&y<193&&Math.abs(x-262)<54)alpha*=clamp((160-luminance)/75);
+   alpha*=1-ramp(116,155,y)*(1-ramp(177,201,y))*(1-ramp(42,64,Math.abs(x-262)))*ramp(85,160,luminance);
   }
+  // Light reflected by hair is warmer than the pale studio wall. Suppress
+  // neutral patches around the outline without removing the warm strands.
+  const border=edge[i/4]/255;
+  const boundary=1-ramp(.52,.96,border);
+  const tint=d[i]-d[i+2];
+  const wall=ramp(124,178,luminance)*(1-ramp(35,59,tint));
+  const leftSide=(1-ramp(194,245,x))*ramp(21,37,y)*(1-ramp(203,237,y));
+  const warm=k===2||k===4;
+  alpha*=1-wall*boundary;
+  if(warm){
+   const dist=x-leftBoundary(k,y);
+   const protectedHair=ramp(0,k===2?6:15,dist)*ramp(.12,.65,border);
+   const bg=wall*(1-protectedHair);
+   alpha=mix(alpha,Math.max(alpha*(1-bg),protectedHair),leftSide);
+   const reflection=leftSide*ramp(130,195,luminance)*protectedHair;
+   for(let j=0;j<3;j++)d[i+j]*=1-reflection*.23;
+   const part=ramp(26,59,y)*(1-ramp(61,84,y))*(1-ramp(14,48,Math.abs(x-254)));
+   alpha=Math.max(alpha,part*border);
+  }
+  const spill=(1-ramp(.38,.995,alpha))*ramp(64,160,luminance);
+  for(let j=0;j<3;j++)d[i+j]*=1-spill*.61;
   d[i+3]=Math.round(alpha*255);
  }
  masks[k]=pix;return pix;
@@ -195,7 +296,7 @@ const hairSurface=buffer(1200);
 // Fill the space behind the jaw with the darker, inner hair layer. Never draw
 // this backing over the face itself. Fade it out before it reaches the neck.
 function innerHair(k,fit){
- if(!fit.jaw||k>=5)return;
+ if(!fit.jaw||k===1||k===3||k>=5)return;
  const strength=clamp(1-Math.hypot(shift.x,shift.y)/fit.span-Math.abs(shift.size-100)/32-Math.abs(shift.angle)/25);
  if(!strength)return;
  ctx.save();
@@ -248,14 +349,11 @@ function drawWornHair(k,where,wig){
  g.drawImage(wig,0,0,wig.width,ey*ratio,-ex,-ey*crown,512,ey*crown+.4);
  g.drawImage(wig,0,ey*ratio,wig.width,(jaw-ey)*ratio,-ex,0,512,jaw-ey+.4);
  const length=512-jaw+extra;
- const slices=Math.abs(angle)>.06&&k<5?16:1;
- for(let i=0;i<slices;i++){
-  const step=length/slices,top=step*i;
-  const a=drift*top*top/(length+40),b=drift*(top+step)**2/(length+40);
-  g.save();g.translate(a,jaw-ey+top);g.transform(1,0,(b-a)/step,1,0,0);
-  g.drawImage(wig,0,(jaw+(512-jaw)*i/slices)*ratio,wig.width,(512-jaw)*ratio/slices,-ex,0,512,step+.45);
-  g.restore();
- }
+ // Use one continuous lower layer. Overlapping strips leave tiny horizontal
+ // lines along translucent edges, especially with a tilted head.
+ g.translate(0,jaw-ey);
+ g.transform(1,0,long?drift*.76:k===2||k===4?drift*.4:0,1,0,0);
+ g.drawImage(wig,0,jaw*ratio,wig.width,(512-jaw)*ratio,-ex,0,512,length);
  if(where.glasses){
   // Keep the front of the glasses visible when hair overlaps the temples.
   g.setTransform(1200/512,0,0,1200/512,0,0);
@@ -271,9 +369,9 @@ function drawWornHair(k,where,wig){
  }
  innerHair(k,where);
  ctx.save();
- ctx.shadowColor='rgba(28,12,8,.35)';
- ctx.shadowBlur=9*clamp(sy,.7,1.5);
- ctx.shadowOffsetY=4*sy;ctx.shadowOffsetX=-where.lighting.direction*5;
+ ctx.shadowColor='rgba(28,12,8,.26)';
+ ctx.shadowBlur=5*clamp(sy,.7,1.5);
+ ctx.shadowOffsetY=3*sy;ctx.shadowOffsetX=-where.lighting.direction*3;
  ctx.drawImage(hairSurface,0,0,512,512);
  ctx.restore();
 }
